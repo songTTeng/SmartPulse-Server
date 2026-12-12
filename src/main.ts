@@ -7,7 +7,8 @@ import { ResponseInterceptor } from './common/interceptors/response.interceptor'
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule)
-  app.enableCors({ origin: /(localhost|127\.0\.0\.1):\d+$/, credentials: true })
+  // 开发期前端固定在 5177，部署时通过 CORS_ORIGIN 覆盖
+  app.enableCors({ origin: process.env.CORS_ORIGIN || 'http://localhost:5177', credentials: true })
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }))
   app.useGlobalInterceptors(new ResponseInterceptor(app.get(Reflector)))
   app.useGlobalFilters(new AllExceptionFilter())

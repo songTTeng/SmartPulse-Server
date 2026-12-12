@@ -1,12 +1,8 @@
 /** 首页实时区 seed，复刻前端 createHome / advanceHome。 */
 import type { HomeRealtime } from '../types/business.types'
+import { clockLabel, clockLabelSec, shift } from './seed.utils'
 
-const pad = (v: number) => String(v).padStart(2, '0')
-const clockLabel = () => new Date().toTimeString().slice(0, 8)
-const clockLabelSec = (ts: number) => {
-  const d = new Date(ts)
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
-}
+const KPI_BASES = [12846, 98.6, 96.2, 2748]
 
 function create(): HomeRealtime {
   const labels: string[] = []
@@ -41,18 +37,17 @@ function create(): HomeRealtime {
 }
 
 function advance(h: HomeRealtime): void {
-  const bases = [12846, 98.6, 96.2, 2748]
   h.kpiValues = h.kpiValues.map((v, i) => {
-    const ratio = bases[i] === 12846 || bases[i] === 2748 ? 0.012 : 0.004
-    return Math.max(0, v + (Math.random() - 0.5) * bases[i] * ratio)
+    const ratio = i === 0 || i === 3 ? 0.012 : 0.004
+    return Math.max(0, v + (Math.random() - 0.5) * KPI_BASES[i] * ratio)
   })
   h.bars.forEach((bar) => { bar.value = Math.min(100, Math.max(35, bar.value + (Math.random() - 0.5) * 16)) })
   h.rings.forEach((ring) => { ring.value = Math.min(99.9, Math.max(70, ring.value + (Math.random() - 0.5) * 2.4)) })
   const next = 1500 + Math.round(Math.random() * 600)
-  h.timeLabels = [...h.timeLabels.slice(1), clockLabel()]
-  h.flowData = [...h.flowData.slice(1), next]
+  h.timeLabels = shift(h.timeLabels, clockLabel())
+  h.flowData = shift(h.flowData, next)
   h.throughput = next
-  h.sparks = h.sparks.map((s) => [...s.slice(1), Math.max(8, Math.min(28, s[s.length - 1] + (Math.random() - 0.5) * 8))])
+  h.sparks = h.sparks.map((s) => shift(s, Math.max(8, Math.min(28, s[s.length - 1] + (Math.random() - 0.5) * 8))))
 }
 
 let state: HomeRealtime | null = null

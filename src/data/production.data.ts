@@ -1,8 +1,10 @@
 /** 产线总览 seed，复刻前端 createProduction / advanceProduction。 */
 import type { ProductionOverview, EventLevel } from '../types/business.types'
+import { clockLabel, pad, shift } from './seed.utils'
 
-const pad = (v: number) => String(v).padStart(2, '0')
-const clockLabel = () => new Date().toTimeString().slice(0, 8)
+const KPI_TARGETS = [12846, 98.6, 92.4, 36]
+const KPI_RATIOS = [0.012, 0.004, 0.004, 0.06]
+const LINE_STATES = ['run', 'run', 'run', 'idle', 'alarm'] as const
 
 let eventId = 0
 const eventTemplates: Array<{ text: string; level: EventLevel }> = [
@@ -65,14 +67,11 @@ function makeEvent(p: ProductionOverview) {
 }
 
 function advance(p: ProductionOverview): void {
-  const targets = [12846, 98.6, 92.4, 36]
-  const ratios = [0.012, 0.004, 0.004, 0.06]
-  p.kpiValues = p.kpiValues.map((v, i) => Math.max(0, v + (Math.random() - 0.5) * targets[i] * ratios[i]))
-  p.sparks = p.sparks.map((s) => [...s.slice(1), Math.max(8, Math.min(28, s[s.length - 1] + (Math.random() - 0.5) * 8))])
+  p.kpiValues = p.kpiValues.map((v, i) => Math.max(0, v + (Math.random() - 0.5) * KPI_TARGETS[i] * KPI_RATIOS[i]))
+  p.sparks = p.sparks.map((s) => shift(s, Math.max(8, Math.min(28, s[s.length - 1] + (Math.random() - 0.5) * 8))))
   p.lines.forEach((line) => {
     if (Math.random() < 0.08) {
-      const states = ['run', 'run', 'run', 'idle', 'alarm'] as const
-      line.state = states[Math.floor(Math.random() * states.length)]
+      line.state = LINE_STATES[Math.floor(Math.random() * LINE_STATES.length)]
     }
     line.takt = Math.max(28, Math.min(60, line.takt + Math.round((Math.random() - 0.5) * 4)))
     line.output += Math.floor(Math.random() * 12)
@@ -81,9 +80,9 @@ function advance(p: ProductionOverview): void {
   })
   const next = 1450 + Math.round(Math.random() * 650)
   const d = new Date()
-  p.trendLabels = [...p.trendLabels.slice(1), `${pad(d.getHours())}:${pad(d.getMinutes())}`]
-  p.trendActual = [...p.trendActual.slice(1), next]
-  p.trendTarget = [...p.trendTarget.slice(1), 1800 + Math.round(Math.random() * 120)]
+  p.trendLabels = shift(p.trendLabels, `${pad(d.getHours())}:${pad(d.getMinutes())}`)
+  p.trendActual = shift(p.trendActual, next)
+  p.trendTarget = shift(p.trendTarget, 1800 + Math.round(Math.random() * 120))
   p.throughput = next
   p.events = [makeEvent(p), ...p.events].slice(0, 8)
 }

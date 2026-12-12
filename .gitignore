@@ -3,5 +3,9 @@ dist/
 uploads/*
 !uploads/.gitkeep
 .env
+# SQLite 运行时数据库（由 migrate + seed 生成，不入库）
+prisma/*.db
+prisma/*.db-journal
 *.log
 .DS_Store
+*.tsbuildinfo

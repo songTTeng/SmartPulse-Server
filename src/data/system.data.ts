@@ -1,253 +1,244 @@
 /**
- * 菜单 / 角色 / 用户内存数据仓库。
- * 复刻前端 config/menu.ts + config/permission.ts 的默认配置与校验规则，
- * 把 localStorage 状态搬到服务端，前端切真实接口后管理操作仍然生效。
+ * 菜单 / 角色 / 用户仓库。菜单以 parentKey 拍平存储，
+ * 层级与祖先链在内存中按父链计算，避免逐行回查数据库。
  */
+import { type Menu, type Role, type User } from '@prisma/client'
 import { BizError } from '../common/filters/all-exception.filter'
+import { prisma } from '../database/prisma.client'
+import { baseMenuRows } from './menu.defaults'
+import { defaultRoleRows, defaultUserRows } from './system.defaults'
 import type {
   MenuManageItem, MenuUpdatePayload, MenuCreatePayload,
   SysRole, SysUser, CurrentUserView, RoleMenuPayload, UserRolePayload,
 } from '../types/business.types'
 
-interface BaseMenu {
-  key: string
-  title: string
-  type: 'group' | 'item'
-  parentKey: string
-  children?: BaseMenu[]
-}
+// ---------- 内部辅助 ----------
 
-const baseMenus: BaseMenu[] = [
-  { key: 'Home', title: '首页', type: 'item', parentKey: '' },
-  {
-    key: 'Production', title: '生产管理', type: 'group', parentKey: '',
-    children: [
-      { key: 'ProductionOverview', title: '产线总览', type: 'item', parentKey: 'Production' },
-      { key: 'WorkOrder', title: '工单管理', type: 'item', parentKey: 'Production' },
-      {
-        key: 'Scheduling', title: '排程调度', type: 'group', parentKey: 'Production',
-        children: [
-          { key: 'PlanBoard', title: '计划看板', type: 'item', parentKey: 'Scheduling' },
-          { key: 'Dispatch', title: '任务派发', type: 'item', parentKey: 'Scheduling' },
-        ],
-      },
-    ],
-  },
-  {
-    key: 'Device', title: '设备管理', type: 'group', parentKey: '',
-    children: [
-      { key: 'DeviceList', title: '设备台账', type: 'item', parentKey: 'Device' },
-      { key: 'DeviceMonitor', title: '运行监控', type: 'item', parentKey: 'Device' },
-      { key: 'Maintenance', title: '维保工单', type: 'item', parentKey: 'Device' },
-    ],
-  },
-  {
-    key: 'Energy', title: '能源管理', type: 'group', parentKey: '',
-    children: [
-      { key: 'EnergyOverview', title: '能耗总览', type: 'item', parentKey: 'Energy' },
-      { key: 'EnergyAnalysis', title: '能耗分析', type: 'item', parentKey: 'Energy' },
-    ],
-  },
-  {
-    key: 'Quality', title: '质量管理', type: 'group', parentKey: '',
-    children: [
-      { key: 'QualityCheck', title: '质检记录', type: 'item', parentKey: 'Quality' },
-      { key: 'Traceability', title: '质量追溯', type: 'item', parentKey: 'Quality' },
-    ],
-  },
-  {
-    key: 'System', title: '系统管理', type: 'group', parentKey: '',
-    children: [
-      { key: 'MenuManage', title: '菜单管理', type: 'item', parentKey: 'System' },
-      { key: 'UserManage', title: '用户管理', type: 'item', parentKey: 'System' },
-      { key: 'RoleManage', title: '角色权限', type: 'item', parentKey: 'System' },
-      {
-        key: 'Config', title: '配置中心', type: 'group', parentKey: 'System',
-        children: [
-          { key: 'ParamConfig', title: '参数配置', type: 'item', parentKey: 'Config' },
-          { key: 'DictConfig', title: '数据字典', type: 'item', parentKey: 'Config' },
-          { key: 'NoticeConfig', title: '通知设置', type: 'item', parentKey: 'Config' },
-        ],
-      },
-    ],
-  },
-]
+type MenuMap = Map<string, Menu>
 
-const defaultRoles: SysRole[] = [
-  { id: 'admin', name: '超级管理员', desc: '拥有全部菜单，权限不可修改', menuKeys: ['*'], builtin: true },
-  {
-    id: 'production', name: '生产主管', desc: '首页、生产、设备与能源模块',
-    menuKeys: [
-      'Home', 'Production', 'ProductionOverview', 'WorkOrder',
-      'Scheduling', 'PlanBoard', 'Dispatch',
-      'Device', 'DeviceList', 'DeviceMonitor', 'Maintenance',
-      'Energy', 'EnergyOverview', 'EnergyAnalysis',
-    ],
-  },
-  {
-    id: 'quality', name: '质检员', desc: '首页、质量与工单模块',
-    menuKeys: [
-      'Home', 'Quality', 'QualityCheck', 'Traceability',
-      'Production', 'ProductionOverview', 'WorkOrder',
-    ],
-  },
-  { id: 'operator', name: '操作员', desc: '仅首页与产线总览', menuKeys: ['Home', 'Production', 'ProductionOverview'] },
-]
+const loadMenus = () => prisma.menu.findMany({ orderBy: [{ order: 'asc' }, { key: 'asc' }] })
 
-const defaultUsers: SysUser[] = [
-  { id: 'u1', name: '张伟', account: 'admin', roleId: 'admin', status: 'active' },
-  { id: 'u2', name: '李娜', account: 'lina', roleId: 'production', status: 'active' },
-  { id: 'u3', name: '王强', account: 'wangqiang', roleId: 'quality', status: 'active' },
-  { id: 'u4', name: '赵敏', account: 'zhaomin', roleId: 'operator', status: 'active' },
-]
-
-// ---- 可变状态 ----
-let customMenus: BaseMenu[] = []
-interface MenuOverride { title?: string; order?: number; enabled?: boolean }
-let overrides = new Map<string, MenuOverride>()
-let parentOverrides = new Map<string, string>()
-let roles: SysRole[] = structuredClone(defaultRoles)
-let users: SysUser[] = structuredClone(defaultUsers)
-let currentUserId = 'u1'
-
-function allBase(): BaseMenu[] {
-  const flat = (list: BaseMenu[]): BaseMenu[] =>
-    list.flatMap((m) => [m, ...(m.children ? flat(m.children) : [])])
-  return [...flat(baseMenus), ...customMenus]
-}
-
-function findPath(key: string): BaseMenu[] {
-  const walk = (list: BaseMenu[], path: BaseMenu[]): BaseMenu[] | null => {
-    for (const m of list) {
-      const next = [...path, m]
-      if (m.key === key) return next
-      if (m.children) {
-        const found = walk(m.children, next)
-        if (found) return found
-      }
-    }
-    return null
+/** 沿 parentKey 上溯算出层级，顶层为 0 */
+function menuLevel(key: string, rows: MenuMap): number {
+  let level = 0
+  let node = rows.get(key)
+  while (node?.parentKey) {
+    level++
+    node = rows.get(node.parentKey)
   }
-  return walk(baseMenus, []) ?? walk(customMenus, []) ?? []
+  return level
 }
 
-export function getMenus(): MenuManageItem[] {
-  const result: MenuManageItem[] = []
-  const walk = (list: BaseMenu[], level: number) => {
-    const sorted = [...list].sort((a, b) =>
-      (overrides.get(a.key)?.order ?? 0) - (overrides.get(b.key)?.order ?? 0)
-      || list.indexOf(a) - list.indexOf(b))
-    sorted.forEach((item, idx) => {
-      const o = overrides.get(item.key)
-      const parentKey = parentOverrides.get(item.key) ?? item.parentKey
-      result.push({
-        key: item.key,
-        title: o?.title ?? item.title,
-        parentKey,
-        level,
-        type: item.type,
-        order: o?.order ?? idx,
-        enabled: o?.enabled ?? true,
-      })
-      if (item.children?.length) walk(item.children, level + 1)
-    })
+/** 判断 ancestor 是否等于 key 或位于其父链上，用于阻止把菜单移到自身子树 */
+function isSelfOrAncestor(ancestor: string, key: string, rows: MenuMap): boolean {
+  let node = rows.get(key)
+  while (node) {
+    if (node.key === ancestor) return true
+    node = node.parentKey ? rows.get(node.parentKey) : undefined
   }
-  walk(baseMenus, 0)
-  customMenus.forEach((m) => {
-    const o = overrides.get(m.key)
-    result.push({
-      key: m.key,
-      title: o?.title ?? m.title,
-      parentKey: parentOverrides.get(m.key) ?? m.parentKey,
-      level: findPath(m.parentKey).length,
-      type: m.type,
-      order: o?.order ?? 99,
-      enabled: o?.enabled ?? true,
-    })
-  })
-  return result
+  return false
 }
 
-export function createMenu(payload: MenuCreatePayload): MenuManageItem[] {
+function toRole(row: Role): SysRole {
+  return {
+    id: row.id, name: row.name, desc: row.desc,
+    menuKeys: JSON.parse(row.menuKeys) as string[],
+    builtin: row.builtin,
+  }
+}
+
+function toUser(row: User): SysUser {
+  return {
+    id: row.id, name: row.name, account: row.account,
+    roleId: row.roleId, status: row.status as SysUser['status'],
+  }
+}
+
+// ---------- 菜单 ----------
+
+/** 查询菜单列表：按 order、key 排序，level 由父链计算。 */
+export async function getMenus(): Promise<MenuManageItem[]> {
+  const rows = await loadMenus()
+  const byKey = new Map(rows.map((row) => [row.key, row]))
+  return rows.map((row) => ({
+    key: row.key,
+    title: row.title,
+    parentKey: row.parentKey,
+    level: menuLevel(row.key, byKey),
+    type: row.type as MenuManageItem['type'],
+    order: row.order,
+    enabled: row.enabled,
+  }))
+}
+
+/** 新增菜单：key 唯一、父级必须存在，追加到同级末尾并标记 isCustom */
+export async function createMenu(payload: MenuCreatePayload): Promise<MenuManageItem[]> {
   const key = payload.key.trim()
   const title = payload.title.trim()
   if (!key || !title) throw new BizError('菜单标识和名称不能为空')
-  if (allBase().some((m) => m.key === key)) throw new BizError(`菜单标识 ${key} 已存在`)
-  if (payload.parentKey && !allBase().some((m) => m.key === payload.parentKey)) {
-    throw new BizError('上级菜单不存在')
-  }
-  customMenus.push({ key, title, parentKey: payload.parentKey, type: payload.type })
-  return getMenus()
-}
 
-export function updateMenu(payload: MenuUpdatePayload): MenuManageItem {
-  if (payload.key === 'MenuManage' && !payload.enabled) {
-    throw new BizError('不能停用菜单管理自身')
+  const existing = await prisma.menu.findUnique({ where: { key } })
+  if (existing) throw new BizError(`菜单标识 ${key} 已存在`)
+  if (payload.parentKey) {
+    const parent = await prisma.menu.findUnique({ where: { key: payload.parentKey } })
+    if (!parent) throw new BizError('上级菜单不存在')
   }
-  if (payload.parentKey !== undefined) {
-    const current = getMenus().find((m) => m.key === payload.key)
-    if (payload.parentKey && current && payload.parentKey !== current.parentKey) {
-      const target = allBase().find((m) => m.key === payload.parentKey)
-      if (!target) throw new BizError('上级菜单不存在')
-      if (target.type !== 'group') throw new BizError('上级菜单必须是分组')
-      if (findPath(payload.parentKey).some((m) => m.key === payload.key)) {
-        throw new BizError('不能移动到自身或其子菜单下')
-      }
-    }
-    parentOverrides.set(payload.key, payload.parentKey)
-  }
-  overrides.set(payload.key, { title: payload.title, order: payload.order, enabled: payload.enabled })
-  return getMenus().find((m) => m.key === payload.key)!
-}
 
-export function reorderMenus(keys: string[]): MenuManageItem[] {
-  keys.forEach((key, order) => {
-    const prev = overrides.get(key)
-    overrides.set(key, { ...prev, order })
+  // 新菜单追加到同级末尾：取当前最大 order + 1
+  const siblings = await prisma.menu.findMany({
+    where: { parentKey: payload.parentKey },
+    orderBy: { order: 'desc' },
+    take: 1,
+  })
+  await prisma.menu.create({
+    data: {
+      key,
+      title,
+      parentKey: payload.parentKey,
+      type: payload.type,
+      order: (siblings[0]?.order ?? -1) + 1,
+      enabled: true,
+      isCustom: true,
+    },
   })
   return getMenus()
 }
 
-export function resetMenus(): MenuManageItem[] {
-  customMenus = []
-  overrides = new Map()
-  parentOverrides = new Map()
+/** 编辑菜单：处理改名/排序/启停/移动父级，含完整的业务校验 */
+export async function updateMenu(payload: MenuUpdatePayload): Promise<MenuManageItem> {
+  if (payload.key === 'MenuManage' && !payload.enabled) {
+    throw new BizError('不能停用菜单管理自身')
+  }
+
+  const current = await prisma.menu.findUnique({ where: { key: payload.key } })
+  if (!current) throw new BizError('菜单不存在')
+
+  // 若指定了父级且与当前不同，校验父级存在、是分组、且不是自己的子孙
+  if (payload.parentKey !== undefined && payload.parentKey && payload.parentKey !== current.parentKey) {
+    const target = await prisma.menu.findUnique({ where: { key: payload.parentKey } })
+    if (!target) throw new BizError('上级菜单不存在')
+    if (target.type !== 'group') throw new BizError('上级菜单必须是分组')
+    const byKey = new Map((await loadMenus()).map((row) => [row.key, row]))
+    if (isSelfOrAncestor(payload.key, payload.parentKey, byKey)) {
+      throw new BizError('不能移动到自身或其子菜单下')
+    }
+  }
+
+  await prisma.menu.update({
+    where: { key: payload.key },
+    data: {
+      title: payload.title,
+      order: payload.order,
+      enabled: payload.enabled,
+      ...(payload.parentKey !== undefined ? { parentKey: payload.parentKey } : {}),
+    },
+  })
+  return (await getMenus()).find((m) => m.key === payload.key)!
+}
+
+/** 重新排序：按传入的 key 顺序依次写入 order 值 */
+export async function reorderMenus(keys: string[]): Promise<MenuManageItem[]> {
+  for (let order = 0; order < keys.length; order++) {
+    await prisma.menu.updateMany({ where: { key: keys[order] }, data: { order } })
+  }
   return getMenus()
 }
 
-export function getRoles(): SysRole[] { return structuredClone(roles) }
-export function getUsers(): SysUser[] { return structuredClone(users) }
-
-export function getCurrentUser(): CurrentUserView {
-  const user = users.find((u) => u.id === currentUserId) ?? defaultUsers[0]
-  const role = roles.find((r) => r.id === user.roleId) ?? defaultRoles[0]
-  return { ...user, roleName: role.name }
+/** 重置菜单：删除自定义项，内置项恢复为默认配置 */
+export async function resetMenus(): Promise<MenuManageItem[]> {
+  await prisma.menu.deleteMany({ where: { isCustom: true } })
+  for (const m of baseMenuRows) {
+    await prisma.menu.upsert({
+      where: { key: m.key },
+      create: m,
+      update: { title: m.title, parentKey: m.parentKey, type: m.type, order: m.order, enabled: true },
+    })
+  }
+  return getMenus()
 }
 
-export function saveRoleMenus(payload: RoleMenuPayload): SysRole[] {
-  const role = roles.find((r) => r.id === payload.id)
+// ---------- 角色 ----------
+
+export async function getRoles(): Promise<SysRole[]> {
+  const rows = await prisma.role.findMany({ orderBy: { sortOrder: 'asc' } })
+  return rows.map(toRole)
+}
+
+/** 修改角色菜单权限：内置 admin 角色不可改，其余落库 */
+export async function saveRoleMenus(payload: RoleMenuPayload): Promise<SysRole[]> {
+  const row = await prisma.role.findUnique({ where: { id: payload.id } })
+  if (!row) throw new BizError('角色不存在')
+  if (row.builtin) throw new BizError('内置管理员角色权限不可修改')
+
+  await prisma.role.update({
+    where: { id: payload.id },
+    data: { menuKeys: JSON.stringify(payload.menuKeys) },
+  })
+  return getRoles()
+}
+
+// ---------- 用户 ----------
+
+export async function getUsers(): Promise<SysUser[]> {
+  const rows = await prisma.user.findMany({ orderBy: { sortOrder: 'asc' } })
+  return rows.map(toUser)
+}
+
+/** 读取当前登录用户视图（带角色名），当前用户 id 存 AppState 表 */
+export async function getCurrentUser(): Promise<CurrentUserView> {
+  const state = await prisma.appState.findUnique({ where: { key: 'currentUserId' } })
+  const user = await prisma.user.findUnique({ where: { id: state?.value ?? 'u1' } })
+  if (!user) throw new BizError('当前用户不存在')
+  const role = await prisma.role.findUnique({ where: { id: user.roleId } })
+  return { ...toUser(user), roleName: role!.name }
+}
+
+/** 修改用户角色：校验角色存在后落库 */
+export async function changeUserRole(payload: UserRolePayload): Promise<SysUser[]> {
+  const role = await prisma.role.findUnique({ where: { id: payload.roleId } })
   if (!role) throw new BizError('角色不存在')
-  if (role.builtin) throw new BizError('内置管理员角色权限不可修改')
-  roles = roles.map((r) => (r.id === payload.id ? { ...r, menuKeys: payload.menuKeys } : r))
-  return structuredClone(roles)
+  const user = await prisma.user.findUnique({ where: { id: payload.id } })
+  if (!user) throw new BizError('用户不存在')
+
+  await prisma.user.update({ where: { id: payload.id }, data: { roleId: payload.roleId } })
+  return getUsers()
 }
 
-export function changeUserRole(payload: UserRolePayload): SysUser[] {
-  if (!roles.some((r) => r.id === payload.roleId)) throw new BizError('角色不存在')
-  users = users.map((u) => (u.id === payload.id ? { ...u, roleId: payload.roleId } : u))
-  return structuredClone(users)
-}
-
-export function switchCurrentUser(id: string): CurrentUserView {
-  const user = users.find((u) => u.id === id)
+/** 切换当前登录用户：仅允许 active 用户，结果写入 AppState */
+export async function switchCurrentUser(id: string): Promise<CurrentUserView> {
+  const user = await prisma.user.findUnique({ where: { id } })
   if (!user || user.status !== 'active') throw new BizError('用户不存在或已停用')
-  currentUserId = id
+
+  await prisma.appState.upsert({
+    where: { key: 'currentUserId' },
+    create: { key: 'currentUserId', value: id },
+    update: { value: id },
+  })
   return getCurrentUser()
 }
 
-export function resetAccess(): { roles: SysRole[]; users: SysUser[]; current: CurrentUserView } {
-  roles = structuredClone(defaultRoles)
-  users = structuredClone(defaultUsers)
-  currentUserId = 'u1'
-  return { roles: structuredClone(roles), users: structuredClone(users), current: getCurrentUser() }
+/** 重置权限：角色/用户恢复默认，当前用户回到 u1 */
+export async function resetAccess(): Promise<{
+  roles: SysRole[]; users: SysUser[]; current: CurrentUserView
+}> {
+  for (const role of defaultRoleRows) {
+    await prisma.role.upsert({
+      where: { id: role.id },
+      create: role,
+      update: { name: role.name, desc: role.desc, menuKeys: role.menuKeys, builtin: role.builtin, sortOrder: role.sortOrder },
+    })
+  }
+  for (const user of defaultUserRows) {
+    await prisma.user.upsert({
+      where: { id: user.id },
+      create: user,
+      update: { name: user.name, account: user.account, roleId: user.roleId, status: user.status, sortOrder: user.sortOrder },
+    })
+  }
+  await prisma.appState.upsert({
+    where: { key: 'currentUserId' },
+    create: { key: 'currentUserId', value: 'u1' },
+    update: { value: 'u1' },
+  })
+  return { roles: await getRoles(), users: await getUsers(), current: await getCurrentUser() }
 }

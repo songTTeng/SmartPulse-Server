@@ -1,7 +1,7 @@
 /** CSV 生成：转义、UTF-8 BOM，与前端 mock 导出格式一致。 */
 
 const csvCell = (value: string | number): string => {
-  const s = String(value ?? '')
+  const s = String(value)
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 

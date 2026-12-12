@@ -6,9 +6,8 @@ import { LoginDto } from './dto/login.dto'
 export class AuthController {
   @Post('login')
   login(@Body() payload: LoginDto) {
-    if (!payload.username.trim() || payload.password !== '123456') {
-      throw new BizError('账号或密码错误')
-    }
-    return { token: `${payload.username.trim()}-${Date.now()}`, username: payload.username.trim() }
+    const username = payload.username.trim()
+    if (!username || payload.password !== '123456') throw new BizError('账号或密码错误')
+    return { token: `${username}-${Date.now()}`, username }
   }
 }

@@ -74,6 +74,74 @@ export interface WorkOrderImportResult {
   errors: Array<{ row: number; message: string }>
 }
 
+// ============ 计划看板 / 任务派发（与前端 types.ts 联合类型一致）============
+export type PlanStatus = '待排产' | '已排产' | '生产中' | '已完成'
+export type DispatchStatus = '待接单' | '执行中' | '已完成' | '已取消'
+
+/** 生产计划：taskId 由查询层根据未取消任务实时推导，非库字段 */
+export interface ProductionPlan {
+  id: string
+  title: string
+  product: string
+  line: string
+  qty: number
+  done: number
+  status: PlanStatus
+  priority: OrderPriority
+  owner: string
+  planStart: string
+  planEnd: string
+  taskId?: string
+}
+
+/** 派发任务 */
+export interface DispatchTask {
+  id: string
+  planId: string
+  title: string
+  line: string
+  assignee: string
+  priority: OrderPriority
+  deadline: string
+  status: DispatchStatus
+  progress: number
+  remark: string
+  createdAt: string
+}
+
+export interface PlanQuery {
+  keyword?: string; line?: string; status?: string; priority?: string
+  startDate?: string; endDate?: string
+}
+export interface TaskQuery {
+  keyword?: string; assignee?: string; status?: string; priority?: string
+}
+
+/** 新建派发任务参数：标题留空时取计划标题 */
+export interface TaskDispatchPayload {
+  planId: string
+  assignee: string
+  priority: OrderPriority
+  deadline: string
+  remark: string
+  title?: string
+}
+
+/** 编辑派发任务参数：关联计划与标题创建后不再修改 */
+export interface TaskUpdatePayload {
+  id: string
+  assignee: string
+  priority: OrderPriority
+  deadline: string
+  remark: string
+}
+
+/** 任务状态流转参数 */
+export interface TaskStatusPayload {
+  id: string
+  status: DispatchStatus
+}
+
 export interface SysRole {
   id: string; name: string; desc: string; menuKeys: string[]; builtin?: boolean
 }

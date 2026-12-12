@@ -3,12 +3,8 @@
  * 保证前端从 mock 切到真实接口后波动效果一致。
  */
 import type { DashboardData } from '../types/business.types'
+import { clockLabelSec, pad } from './seed.utils'
 
-const pad = (v: number) => String(v).padStart(2, '0')
-const clockLabelSec = (ts: number) => {
-  const d = new Date(ts)
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
-}
 const jitter = (v: number, amount: number, decimals = 0) =>
   Number((v + (Math.random() - 0.45) * amount).toFixed(decimals))
 

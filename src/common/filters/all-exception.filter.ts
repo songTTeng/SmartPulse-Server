@@ -30,10 +30,11 @@ export class AllExceptionFilter implements ExceptionFilter {
       code = exception.code
     } else if (exception instanceof HttpException) {
       status = exception.getStatus()
-      code = status === HttpStatus.UNAUTHORIZED ? 401 : status
+      code = status
       const body = exception.getResponse()
-      message = typeof body === 'string' ? body : ((body as { message?: string }).message ?? exception.message)
-      if (Array.isArray(message)) message = (message as string[]).join('; ')
+      const detail = typeof body === 'string' ? body : (body as { message?: string | string[] }).message
+      // ValidationPipe 校验失败时 message 是数组，拼成一条提示
+      message = Array.isArray(detail) ? detail.join('; ') : detail ?? exception.message
     } else {
       this.logger.error(exception instanceof Error ? exception.stack : String(exception))
       message = exception instanceof Error ? exception.message : '请求失败'
