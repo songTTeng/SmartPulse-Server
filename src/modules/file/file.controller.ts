@@ -11,10 +11,18 @@ import { BizError } from '../../common/filters/all-exception.filter'
 import { SkipWrap } from '../../common/decorators/skip-wrap.decorator'
 import { contentDisposition, csvBuffer, dateStamp, toCsv } from '../../common/utils/csv'
 import { parseCsv } from '../../common/utils/csv-parse'
+import { getDevices } from '../../data/device.data'
+import { getEnergyReadings } from '../../data/energy.data'
+import { getMaintenanceOrders } from '../../data/maintenance.data'
+import { getChecks } from '../../data/quality.data'
 import { getProduction } from '../../data/production.data'
 import { getPlans } from '../../data/plan.data'
 import { getTasks } from '../../data/task.data'
 import { getWorkOrders, upsertWorkOrders } from '../../data/workorder.data'
+import { DeviceQueryDto } from '../device/dto/device.dto'
+import { EnergyQueryDto } from '../energy/dto/energy.dto'
+import { MaintenanceQueryDto } from '../maintenance/dto/maintenance.dto'
+import { QualityQueryDto } from '../quality/dto/quality.dto'
 import { PlanQueryDto } from '../plan/dto/plan-query.dto'
 import { TaskQueryDto } from '../task/dto/task.dto'
 import { QueryWorkOrderDto } from '../workorder/dto/query-workorder.dto'
@@ -81,13 +89,77 @@ export class FileController {
     this.sendCsv(res, csv, `任务派发_${dateStamp()}.csv`)
   }
 
+  /** 设备台账导出：列顺序与前端 exportDevices 一致 */
+  @Get('export/devices')
+  @SkipWrap()
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  async exportDevices(@Query() query: DeviceQueryDto, @Res() res: Response): Promise<void> {
+    const list = await getDevices(query)
+    const csv = toCsv(
+      ['设备主键', '设备名称', '设备编号', '设备类型', '所属车间', '所属产线', '规格型号', '供应商', '安装日期', '状态', '责任人', '运行小时', '健康度(%)', '最近维保'],
+      list.map((d) => [
+        d.id, d.name, d.code, d.type, d.workshop, d.line, d.model, d.vendor,
+        d.installedAt, d.status, d.owner, d.runtimeHours, d.health, d.lastMaintenance,
+      ]),
+    )
+    this.sendCsv(res, csv, `设备台账_${dateStamp()}.csv`)
+  }
+
+  /** 维保工单导出：按当前筛选条件输出 */
+  @Get('export/maintenance')
+  @SkipWrap()
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  async exportMaintenance(@Query() query: MaintenanceQueryDto, @Res() res: Response): Promise<void> {
+    const list = await getMaintenanceOrders(query)
+    const csv = toCsv(
+      ['工单编号', '维保标题', '设备编号', '设备名称', '类型', '执行人', '优先级', '状态', '计划日期', '完成日期', '说明', '创建日期'],
+      list.map((o) => [
+        o.id, o.title, o.deviceId, o.deviceName, o.type, o.assignee, o.priority,
+        o.status, o.planDate, o.finishDate, o.description, o.createdAt,
+      ]),
+    )
+    this.sendCsv(res, csv, `维保工单_${dateStamp()}.csv`)
+  }
+
+  /** 能耗明细导出：分析页当前筛选条件所见即所导 */
+  @Get('export/energy')
+  @SkipWrap()
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  async exportEnergy(@Query() query: EnergyQueryDto, @Res() res: Response): Promise<void> {
+    const list = await getEnergyReadings(query)
+    const csv = toCsv(
+      ['日期', '车间', '能源类型', '实际能耗(kWh)', '基准能耗(kWh)', '偏差(%)'],
+      list.map((item) => [
+        item.date, item.workshop, item.type, item.value.toFixed(1), item.baseline.toFixed(1),
+        item.baseline ? ((item.value / item.baseline - 1) * 100).toFixed(1) : '0.0',
+      ]),
+    )
+    this.sendCsv(res, csv, `能耗明细_${dateStamp()}.csv`)
+  }
+
+  /** 质检记录导出：按当前筛选条件输出 */
+  @Get('export/checks')
+  @SkipWrap()
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  async exportChecks(@Query() query: QualityQueryDto, @Res() res: Response): Promise<void> {
+    const list = await getChecks(query)
+    const csv = toCsv(
+      ['质检编号', '批次号', '产品', '产线', '工单', '工序', '检验员', '判定', '抽检数', '不良数', '不良项', '检验时间'],
+      list.map((c) => [
+        c.id, c.batch, c.product, c.line, c.workOrder, c.stage, c.inspector,
+        c.result, c.samples, c.defects, c.defectType, c.createdAt,
+      ]),
+    )
+    this.sendCsv(res, csv, `质检记录_${dateStamp()}.csv`)
+  }
+
   @Get('download/template')
   @SkipWrap()
   @Header('Content-Type', 'text/csv; charset=utf-8')
   downloadTemplate(@Res() res: Response): void {
     const csv = toCsv(
       ['工单编号', '工单名称', '产品型号', '所属产线', '计划数量', '负责人', '计划完工日期'],
-      [['WO-2026-0001', '示例工单', '智能控制盒 A2', '一号产线', 1000, '张伟', '2026-12-31']],
+      [['WO-2026-0001', '示例工单', '智能控制盒 A2', '一号产线', 1000, '宋腾', '2026-12-31']],
     )
     this.sendCsv(res, csv, '工单导入模板.csv')
   }

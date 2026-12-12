@@ -25,7 +25,7 @@ export const defaultRoleRows = [
 ]
 
 export const defaultUserRows = [
-  { id: 'u1', name: '张伟', account: 'admin', roleId: 'admin', status: 'active', sortOrder: 0 },
+  { id: 'u1', name: '宋腾', account: 'admin', roleId: 'admin', status: 'active', sortOrder: 0 },
   { id: 'u2', name: '李娜', account: 'lina', roleId: 'production', status: 'active', sortOrder: 1 },
   { id: 'u3', name: '王强', account: 'wangqiang', roleId: 'quality', status: 'active', sortOrder: 2 },
   { id: 'u4', name: '赵敏', account: 'zhaomin', roleId: 'operator', status: 'active', sortOrder: 3 },

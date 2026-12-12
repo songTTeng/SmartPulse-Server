@@ -113,3 +113,119 @@ model DispatchTask {
   @@index([planId])
   @@index([status])
 }
+
+/// 设备台账：对应前端 Device，运行状态与实时读数同表存放，监控页直接读该表。
+model Device {
+  id              String @id              // 设备主键，如 EQ-0001
+  name            String                  // 设备名称
+  code            String                  // 设备编号，如 DEV-CNC-001
+  type            String                  // 设备类型，如数控机床 / 工业机器人
+  workshop        String                  // 所属车间
+  line            String                  // 所属产线
+  model           String                  // 规格型号
+  vendor          String                  // 供应商
+  installedAt     String                  // 安装日期 YYYY-MM-DD
+  status          String                  // 运行 | 待机 | 故障 | 停用
+  owner           String                  // 责任人
+  runtimeHours    Int    @default(0)      // 累计运行小时
+  health          Int    @default(100)    // 健康度 0-100
+  load            Int    @default(0)      // 当前负载 0-100
+  temperature     Float  @default(0)      // 当前温度 ℃
+  vibration       Float  @default(0)      // 当前振动 mm/s
+  lastMaintenance String @default("")     // 上次维保日期
+
+  @@index([status])
+  @@index([workshop])
+}
+
+/// 维保工单：对应前端 MaintenanceOrder，设备名称是创建时的快照，不随台账改名变化。
+model MaintenanceOrder {
+  id          String @id              // 工单编号 MT-2026-0001
+  title       String                  // 维保标题
+  deviceId    String                  // 关联设备 id
+  deviceName  String                  // 设备名称快照
+  type        String                  // 预防性维保 | 故障维修 | 设备点检
+  assignee    String                  // 执行人
+  priority    String                  // 紧急 | 高 | 中 | 低
+  status      String                  // 待处理 | 处理中 | 已完成 | 已关闭
+  planDate    String                  // 计划日期 YYYY-MM-DD
+  finishDate  String @default("")     // 实际完成日期，未完成时为空
+  description String @default("")     // 故障 / 维保说明
+  createdAt   String                  // 创建日期 YYYY-MM-DD
+
+  @@index([status])
+  @@index([deviceId])
+}
+
+/// 能耗读数：日期 + 车间 + 能源类型唯一，总览与分析都从这张表聚合。
+model EnergyReading {
+  id       Int    @id @default(autoincrement())
+  date     String                      // YYYY-MM-DD
+  workshop String
+  type     String                      // 电力 | 天然气 | 压缩空气 | 蒸汽
+  value    Float                       // 折算 kWh
+  baseline Float                       // 基准能耗 kWh
+
+  @@unique([date, workshop, type])
+  @@index([date])
+}
+
+/// 质检记录：对应前端 QualityCheck，批次号是质量追溯的关联键。
+model QualityCheck {
+  id         String @id              // 质检编号 QC-2026-0001
+  batch      String                  // 生产批次号，追溯主键
+  product    String                  // 产品名称
+  line       String                  // 产线
+  workOrder  String                  // 关联工单号
+  stage      String                  // 检验工序：来料 | 首件 | 巡检 | 终检
+  inspector  String                  // 检验员
+  result     String                  // 合格 | 返工 | 报废
+  samples    Int    @default(0)      // 抽检数量
+  defects    Int    @default(0)      // 不良数量
+  defectType String @default("")     // 主要不良项
+  remark     String @default("")     // 备注
+  createdAt  String                  // 检验日期 YYYY-MM-DD HH:mm
+
+  @@index([batch])
+  @@index([result])
+}
+
+/// 系统参数配置：按 group 分组的键值对，值统一存字符串。
+model SysParam {
+  key         String @id              // 参数键，如 production.shiftHours
+  name        String                  // 参数名称
+  group       String                  // 分组：生产 | 质量 | 设备 | 系统
+  value       String                  // 参数值
+  valueType   String @default("string") // string | number | boolean
+  description String @default("")     // 说明
+  updatedAt   String @default("")     // 最后修改时间
+
+  @@index([group])
+}
+
+/// 数据字典项：type + code 唯一，type 即字典分类。
+model DictItem {
+  id        Int    @id @default(autoincrement())
+  type      String                  // 字典类型，如 defect_type / device_type
+  label     String                  // 显示名称
+  value     String                  // 字典值
+  sortOrder Int    @default(0)       // 同级排序
+  enabled   Boolean @default(true)   // 是否启用
+  remark    String @default("")
+
+  @@unique([type, value])
+  @@index([type])
+}
+
+/// 通知设置：每个事件渠道一条配置，控制是否开启及接收角色。
+model NoticeSetting {
+  id        String  @id              // 配置编号 NS-0001
+  event     String                  // 通知事件，如 设备告警 / 质检异常
+  channel   String                  // 站内信 | 邮件 | 短信
+  enabled   Boolean @default(true)   // 是否开启
+  receivers String  @default("")     // 接收角色，逗号分隔
+  template  String  @default("")     // 通知模板
+  updatedAt String  @default("")     // 最后修改时间
+
+  @@unique([event, channel])
+}

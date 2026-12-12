@@ -10,6 +10,7 @@ import { defaultRoleRows, defaultUserRows } from './system.defaults'
 import type {
   MenuManageItem, MenuUpdatePayload, MenuCreatePayload,
   SysRole, SysUser, CurrentUserView, RoleMenuPayload, UserRolePayload,
+  RolePayload, RoleUpdatePayload,
 } from '../types/business.types'
 
 // ---------- 内部辅助 ----------
@@ -174,6 +175,47 @@ export async function saveRoleMenus(payload: RoleMenuPayload): Promise<SysRole[]
     where: { id: payload.id },
     data: { menuKeys: JSON.stringify(payload.menuKeys) },
   })
+  return getRoles()
+}
+
+/** 新增角色：id 自动生成，菜单权限初始为空 */
+export async function createRole(payload: RolePayload): Promise<SysRole[]> {
+  const name = payload.name.trim()
+  if (!name) throw new BizError('角色名称不能为空')
+  const existing = await prisma.role.findFirst({ where: { name }, select: { id: true } })
+  if (existing) throw new BizError(`角色 ${name} 已存在`)
+
+  let index = (await prisma.role.count()) + 1
+  while (await prisma.role.findUnique({ where: { id: `role-${index}` }, select: { id: true } })) index++
+  await prisma.role.create({
+    data: {
+      id: `role-${index}`, name, desc: payload.desc.trim(),
+      menuKeys: '[]', builtin: false, sortOrder: 100 + index,
+    },
+  })
+  return getRoles()
+}
+
+/** 编辑角色：内置角色只改名称/描述，权限仍由 /roles/menus 单独控制 */
+export async function updateRole(payload: RoleUpdatePayload): Promise<SysRole[]> {
+  const row = await prisma.role.findUnique({ where: { id: payload.id } })
+  if (!row) throw new BizError('角色不存在')
+  if (!payload.name.trim()) throw new BizError('角色名称不能为空')
+  await prisma.role.update({
+    where: { id: payload.id },
+    data: { name: payload.name.trim(), desc: payload.desc.trim() },
+  })
+  return getRoles()
+}
+
+/** 删除角色：内置角色不可删；仍有用户引用时拒绝删除 */
+export async function deleteRole(id: string): Promise<SysRole[]> {
+  const row = await prisma.role.findUnique({ where: { id } })
+  if (!row) throw new BizError('角色不存在')
+  if (row.builtin) throw new BizError('内置角色不可删除')
+  const used = await prisma.user.count({ where: { roleId: id } })
+  if (used) throw new BizError(`仍有 ${used} 个用户使用该角色，请先调整用户角色`)
+  await prisma.role.delete({ where: { id } })
   return getRoles()
 }
 
