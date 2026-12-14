@@ -16,6 +16,7 @@ import { MenuModule } from './modules/system/menu/menu.module'
 import { RoleModule } from './modules/system/role/role.module'
 import { UserModule } from './modules/system/user/user.module'
 import { WorkOrderModule } from './modules/workorder/workorder.module'
+import { AgentModule } from './modules/agent/agent.module'
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { WorkOrderModule } from './modules/workorder/workorder.module'
     DeviceModule, MaintenanceModule, EnergyModule,
     QualityModule, ConfigModule,
     FileModule, MenuModule, RoleModule, UserModule,
+    AgentModule,
   ],
 })
 export class AppModule {}

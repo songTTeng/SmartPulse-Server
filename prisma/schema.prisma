@@ -229,3 +229,36 @@ model NoticeSetting {
 
   @@unique([event, channel])
 }
+
+/// 智能体会话：一次对话为一个 session，标题取首条问题的前若干字。
+model ChatSession {
+  id        String        @id @default(cuid())
+  title     String        @default("新对话")
+  userId    String        @default("u1")   // 发起用户；应用层的当前用户 id
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @default(now())
+  messages  ChatMessage[]
+
+  @@index([userId])
+}
+
+/// 会话消息：role 为 user / assistant / tool，toolName 记录工具调用名。
+model ChatMessage {
+  id        String      @id @default(cuid())
+  sessionId String
+  role      String                    // user | assistant | tool
+  content   String
+  toolName  String?                   // role=tool 时记录调用的工具
+  createdAt DateTime    @default(now())
+  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+}
+
+/// 联网与 token 用量：方舟无用量查询 API，应用内累计，达阈值后停止联网避免扣费。
+model AgentQuotaUsage {
+  month      String   @id   // YYYY-MM，跨月自动重置
+  used       Int      @default(0)  // 本月已消耗的联网搜索次数
+  usedTokens Int      @default(0)  // 本月已消耗的 token 数
+  updatedAt  DateTime @updatedAt
+}

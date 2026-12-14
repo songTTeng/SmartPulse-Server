@@ -12,6 +12,7 @@ export const defaultRoleRows = [
       'Scheduling', 'PlanBoard', 'Dispatch',
       'Device', 'DeviceList', 'DeviceMonitor', 'Maintenance',
       'Energy', 'EnergyOverview', 'EnergyAnalysis',
+      'Agent', 'AgentChat',
     ]),
   },
   {
@@ -19,9 +20,10 @@ export const defaultRoleRows = [
     menuKeys: JSON.stringify([
       'Home', 'Quality', 'QualityCheck', 'Traceability',
       'Production', 'ProductionOverview', 'WorkOrder',
+      'Agent', 'AgentChat',
     ]),
   },
-  { id: 'operator', name: '操作员', desc: '仅首页与产线总览', menuKeys: JSON.stringify(['Home', 'Production', 'ProductionOverview']), builtin: false, sortOrder: 3 },
+  { id: 'operator', name: '操作员', desc: '首页、产线总览与 AI 助手', menuKeys: JSON.stringify(['Home', 'Production', 'ProductionOverview', 'Agent', 'AgentChat']), builtin: false, sortOrder: 3 },
 ]
 
 export const defaultUserRows = [
