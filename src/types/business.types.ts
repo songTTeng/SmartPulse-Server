@@ -1,5 +1,10 @@
 /** 业务类型：与前端 src/api/types.ts、config/permission.ts 一一对应 */
 
+/** 服务端分页通用结构：list 为当前页数据，total 为筛选后的总条数 */
+export interface PageResult<T> { list: T[]; total: number }
+/** 服务端分页通用入参 */
+export interface PageParams { page: number; pageSize: number }
+
 export interface Metric { label: string; value: number; unit: string; change: string; direction: 'up' | 'down' }
 export interface Alert { time: string; text: string; level: 'info' | 'warn' | 'danger' }
 
@@ -49,6 +54,15 @@ export interface ProductionOverview {
 export type OrderStatus = '生产中' | '待排产' | '已完工' | '已暂停' | '已取消'
 export type OrderPriority = '紧急' | '高' | '中' | '低'
 
+/** 通用附件：文件/图片上传后落库的结构，前后端共用 */
+export interface Attachment {
+  uid: string        // 客户端生成唯一标识，便于列表 key 与删除
+  name: string       // 原始文件名
+  url: string        // 访问地址，如 /uploads/2026/12/xxx.png
+  size: number       // 字节数
+  mime: string       // MIME 类型
+}
+
 export interface WorkOrder {
   id: string
   name: string
@@ -60,11 +74,31 @@ export interface WorkOrder {
   priority: OrderPriority
   owner: string
   planEnd: string
+  attachments: Attachment[]
 }
 
 export interface WorkOrderQuery {
   no?: string; name?: string; line?: string; status?: string
   priority?: string; startDate?: string; endDate?: string
+}
+
+/** 新建工单参数：编号由服务端生成，done 固定为 0 */
+export interface WorkOrderPayload {
+  name: string
+  product: string
+  line: string
+  qty: number
+  status: OrderStatus
+  priority: OrderPriority
+  owner: string
+  planEnd: string
+  attachments?: Attachment[]
+}
+
+/** 编辑工单参数：编号创建后不可改，进度可维护 */
+export interface WorkOrderUpdatePayload extends WorkOrderPayload {
+  id: string
+  done: number
 }
 
 export interface WorkOrderImportResult {

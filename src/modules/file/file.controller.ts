@@ -2,11 +2,15 @@
  * 文件接口：导出 / 下载 / 上传。
  * 下载类接口自行写流式响应并带 @SkipWrap，跳过统一响应包装。
  */
+import { randomUUID } from 'node:crypto'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { extname, join } from 'node:path'
 import {
   Controller, Get, Header, Post, Query, Res, UploadedFile, UseInterceptors,
 } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import type { Response } from 'express'
+import { ALLOWED_EXT, UPLOAD_DIR, UPLOAD_MAX_SIZE } from '../../common/utils/upload'
 import { BizError } from '../../common/filters/all-exception.filter'
 import { SkipWrap } from '../../common/decorators/skip-wrap.decorator'
 import { contentDisposition, csvBuffer, dateStamp, toCsv } from '../../common/utils/csv'
@@ -26,7 +30,7 @@ import { QualityQueryDto } from '../quality/dto/quality.dto'
 import { PlanQueryDto } from '../plan/dto/plan-query.dto'
 import { TaskQueryDto } from '../task/dto/task.dto'
 import { QueryWorkOrderDto } from '../workorder/dto/query-workorder.dto'
-import type { WorkOrder, WorkOrderImportResult } from '../../types/business.types'
+import type { Attachment, WorkOrder, WorkOrderImportResult } from '../../types/business.types'
 
 @Controller()
 export class FileController {
@@ -194,13 +198,44 @@ export class FileController {
 
       valid.push({
         id, name, product, line, qty,
-        done: 0, status: '待排产', priority: '中', owner, planEnd,
+        done: 0, status: '待排产', priority: '中', owner, planEnd, attachments: [],
       })
     })
 
     // 合法行批量落库；重复工单号按 upsert 覆盖
     const success = await upsertWorkOrders(valid)
     return { total: dataRows.length, success, fail: errors.length, errors }
+  }
+
+  /**
+   * 通用文件上传：图片/文档落盘到 uploads/，返回附件元信息供前端回传给业务表单。
+   * 用内存收集后用白名单扩展名重写文件名，避免目录穿越与覆盖；按 YYYY/MM 分目录。
+   */
+  @Post('upload/file')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: UPLOAD_MAX_SIZE } }))
+  async uploadFile(@UploadedFile() file: Express.Multer.File): Promise<Attachment> {
+    if (!file) throw new BizError('未获取到上传文件')
+    if (file.size === 0) throw new BizError('文件内容为空，请检查后重试')
+
+    const ext = extname(file.originalname).toLowerCase()
+    const mime = ALLOWED_EXT[ext]
+    if (!mime) throw new BizError('不支持的文件类型，允许图片、PDF、Office、CSV、TXT、ZIP')
+
+    const now = new Date()
+    const month = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}`
+    const dir = join(UPLOAD_DIR, month)
+    await mkdir(dir, { recursive: true })
+
+    const storedName = `${randomUUID()}${ext}`
+    await writeFile(join(dir, storedName), file.buffer)
+
+    return {
+      uid: randomUUID(),
+      name: file.originalname,
+      url: `/uploads/${month}/${storedName}`,
+      size: file.size,
+      mime,
+    }
   }
 
   private sendCsv(res: Response, csv: string, filename: string): void {

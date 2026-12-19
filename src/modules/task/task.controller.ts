@@ -1,9 +1,9 @@
-import { Body, Controller, Get, Post } from '@nestjs/common'
+import { Body, Controller, Get, Post, Query } from '@nestjs/common'
 import {
-  createTask, getTasks, updateTask, updateTaskStatus,
+  createTask, getTasks, getTasksPage, updateTask, updateTaskStatus,
 } from '../../data/task.data'
 import {
-  CreateTaskDto, TaskStatusDto, UpdateTaskDto,
+  CreateTaskDto, TaskPageQueryDto, TaskStatusDto, UpdateTaskDto,
 } from './dto/task.dto'
 
 /**
@@ -16,6 +16,12 @@ export class TaskController {
   @Get()
   list() {
     return getTasks()
+  }
+
+  /** 列表分页：筛选 + page/pageSize，返回当前页与筛选后总数 */
+  @Get('page')
+  page(@Query() query: TaskPageQueryDto) {
+    return getTasksPage(query)
   }
 
   /** 新建任务返回单个对象（对齐前端 TaskDispatchPayload → DispatchTask） */

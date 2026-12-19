@@ -8,7 +8,8 @@ export const baseMenuRows = [
   { key: 'Production', title: '生产管理', parentKey: '', type: 'group', order: 1, enabled: true, isCustom: false },
   { key: 'ProductionOverview', title: '产线总览', parentKey: 'Production', type: 'item', order: 0, enabled: true, isCustom: false },
   { key: 'WorkOrder', title: '工单管理', parentKey: 'Production', type: 'item', order: 1, enabled: true, isCustom: false },
-  { key: 'Scheduling', title: '排程调度', parentKey: 'Production', type: 'group', order: 2, enabled: true, isCustom: false },
+  // 新增工单录入页不作为菜单，由工单管理页的新增/编辑/查看按钮跳转进入
+  { key: 'Scheduling', title: '排程调度', parentKey: 'Production', type: 'group', order: 3, enabled: true, isCustom: false },
   { key: 'PlanBoard', title: '计划看板', parentKey: 'Scheduling', type: 'item', order: 0, enabled: true, isCustom: false },
   { key: 'Dispatch', title: '任务派发', parentKey: 'Scheduling', type: 'item', order: 1, enabled: true, isCustom: false },
   { key: 'Device', title: '设备管理', parentKey: '', type: 'group', order: 2, enabled: true, isCustom: false },

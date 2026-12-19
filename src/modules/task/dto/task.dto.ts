@@ -1,4 +1,5 @@
-import { IsIn, IsNotEmpty, IsOptional, IsString } from 'class-validator'
+import { Type } from 'class-transformer'
+import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, Min } from 'class-validator'
 
 /** 与前端 TaskQuery 一致，导出筛选参数全部可选 */
 export class TaskQueryDto {
@@ -6,6 +7,12 @@ export class TaskQueryDto {
   @IsOptional() @IsString() assignee?: string
   @IsOptional() @IsString() status?: string
   @IsOptional() @IsString() priority?: string
+}
+
+/** 列表分页入参：继承筛选条件，page/pageSize 由 query string 转成数字并约束范围 */
+export class TaskPageQueryDto extends TaskQueryDto {
+  @Type(() => Number) @IsInt() @Min(1) page: number = 1
+  @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize: number = 10
 }
 
 /** 新建派发任务参数（对齐 TaskDispatchPayload） */

@@ -4,7 +4,7 @@ import { BizError } from '../common/filters/all-exception.filter'
 import { prisma } from '../database/prisma.client'
 import type {
   DispatchTask, TaskQuery, TaskDispatchPayload, TaskUpdatePayload, TaskStatusPayload,
-  DispatchStatus,
+  DispatchStatus, PageParams, PageResult,
 } from '../types/business.types'
 
 function toTask(row: TaskRow): DispatchTask {
@@ -23,22 +23,8 @@ function toTask(row: TaskRow): DispatchTask {
   }
 }
 
-/** 状态流转白名单，与前端 nextStatuses 完全一致 */
-const nextStatuses: Record<DispatchStatus, DispatchStatus[]> = {
-  待接单: ['执行中', '已取消'],
-  执行中: ['已完成', '已取消'],
-  已完成: [],
-  已取消: ['待接单'],
-}
-
-const pad = (value: number, width = 2) => String(value).padStart(width, '0')
-const dayLabel = () => {
-  const d = new Date()
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
-/** 按条件查询任务，keyword 模糊匹配编号/标题/关联计划 */
-export async function getTasks(q: TaskQuery = {}): Promise<DispatchTask[]> {
+/** 筛选条件下推到 where，全量接口与分页接口共用，保证两处筛选口径一致。 */
+function buildTaskWhere(q: TaskQuery): Prisma.DispatchTaskWhereInput {
   const where: Prisma.DispatchTaskWhereInput = {}
   const text = q.keyword?.trim().toLowerCase()
   if (text) {
@@ -51,8 +37,42 @@ export async function getTasks(q: TaskQuery = {}): Promise<DispatchTask[]> {
   if (q.assignee) where.assignee = q.assignee
   if (q.status) where.status = q.status
   if (q.priority) where.priority = q.priority
-  const rows = await prisma.dispatchTask.findMany({ where, orderBy: { createdAt: 'desc' } })
+  return where
+}
+
+/** 按条件查询任务，keyword 模糊匹配编号/标题/关联计划 */
+export async function getTasks(q: TaskQuery = {}): Promise<DispatchTask[]> {
+  const rows = await prisma.dispatchTask.findMany({ where: buildTaskWhere(q), orderBy: { createdAt: 'desc' } })
   return rows.map(toTask)
+}
+
+/** 列表分页：筛选下推 where，skip/take 只取当前页，count 单独统计筛选后总数。 */
+export async function getTasksPage(q: TaskQuery & PageParams): Promise<PageResult<DispatchTask>> {
+  const where = buildTaskWhere(q)
+  const [rows, total] = await Promise.all([
+    prisma.dispatchTask.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip: (q.page - 1) * q.pageSize,
+      take: q.pageSize,
+    }),
+    prisma.dispatchTask.count({ where }),
+  ])
+  return { list: rows.map(toTask), total }
+}
+
+/** 状态流转白名单，与前端 nextStatuses 完全一致 */
+const nextStatuses: Record<DispatchStatus, DispatchStatus[]> = {
+  待接单: ['执行中', '已取消'],
+  执行中: ['已完成', '已取消'],
+  已完成: [],
+  已取消: ['待接单'],
+}
+
+const pad = (value: number, width = 2) => String(value).padStart(width, '0')
+const dayLabel = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
 /**
